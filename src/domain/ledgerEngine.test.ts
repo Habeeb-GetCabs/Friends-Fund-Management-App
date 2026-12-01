@@ -20,6 +20,7 @@ import {
   formatDateDDMMYYYY,
   AppDatabaseState,
 } from './ledgerEngine';
+import { buildFriendsBalanceSheetReport } from '../utils/balanceSheetReport';
 
 function createCleanTestState(): AppDatabaseState {
   return {
@@ -317,4 +318,64 @@ test('13. Deleting any payment (savings contribution, loan repayment, or loan is
   assert.equal(summary.totalSavingsCollected, 3000);
   assert.equal(summary.availableGroupCash, 3000);
 });
+
+test('14. Friends Summary & Detailed Balance Sheet builds accurate 7-friend totals, net balances, and chronological ledger', () => {
+  let state = createCleanTestState();
+
+  state = saveDailyCollectionBatch(state, {
+    paymentDateISO: '2026-11-05',
+    entries: [
+      { memberId: 'member-1', paid: true, amount: 500 },
+      { memberId: 'member-2', paid: true, amount: 1500 },
+      { memberId: 'member-3', paid: true, amount: 100 },
+    ],
+  }).nextState;
+
+  state = issueEmergencyLoan(state, {
+    borrowerId: 'member-2',
+    principalAmount: 1000,
+    issueDateISO: '2026-11-05',
+    firstInstalmentDateISO: '2026-11-12',
+    repaymentDurationWeeks: 10,
+  });
+
+  state = recordLoanRepayment(state, {
+    loanId: state.loans[0].id,
+    paymentAmount: 200,
+    paymentDateISO: '2026-11-05',
+  });
+
+  const report = buildFriendsBalanceSheetReport(state);
+  assert.equal(report.sections.length, 2);
+
+  // Section 1: 7 members + 1 TOTAL row = 8 rows
+  const summarySection = report.sections[0];
+  assert.equal(summarySection.rows.length, 8);
+  assert.equal(summarySection.rows[0][0], 'Sathish');
+  assert.equal(summarySection.rows[0][1], '₹500');
+  assert.equal(summarySection.rows[0][5], '₹500');
+
+  // Kumar saved ₹1,500, took ₹1,000 loan, repaid ₹200 -> remaining ₹800, net balance ₹700
+  assert.equal(summarySection.rows[1][0], 'Kumar');
+  assert.equal(summarySection.rows[1][1], '₹1,500');
+  assert.equal(summarySection.rows[1][2], '₹1,000');
+  assert.equal(summarySection.rows[1][3], '₹200');
+  assert.equal(summarySection.rows[1][4], '₹800');
+  assert.equal(summarySection.rows[1][5], '₹700');
+
+  // TOTAL row: Total Saved ₹2,100, Loans Taken ₹1,000, Repaid ₹200, Balance ₹800, Net ₹1,300
+  const totalRow = summarySection.rows[7];
+  assert.equal(totalRow[0], 'TOTAL (ALL 7)');
+  assert.equal(totalRow[1], '₹2,100');
+  assert.equal(totalRow[2], '₹1,000');
+  assert.equal(totalRow[3], '₹200');
+  assert.equal(totalRow[4], '₹800');
+  assert.equal(totalRow[5], '₹1,300');
+  assert.equal(totalRow[6], '3 / 7 Paid');
+
+  // Section 2: Detailed ledger includes all 5 transactions (3 savings + 1 loan issued + 1 loan repaid)
+  const detailedSection = report.sections[1];
+  assert.equal(detailedSection.rows.length, 5);
+});
+
 

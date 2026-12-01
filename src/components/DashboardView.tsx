@@ -6,6 +6,8 @@ import {
   HandCoins,
   Settings,
   Trash2,
+  FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -14,6 +16,11 @@ import {
   formatINR,
   getDailyCollectionDashboard,
 } from '../domain/ledgerEngine';
+import { buildFriendsBalanceSheetReport } from '../utils/balanceSheetReport';
+import {
+  exportMultiSectionReportToPDF,
+  exportMultiSectionToExcelCSV,
+} from '../utils/exportUtils';
 
 interface DashboardViewProps {
   state: AppDatabaseState;
@@ -227,6 +234,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <HandCoins className="w-4 h-4 shrink-0 text-emerald-400" />
             <span>Manage Loans</span>
           </button>
+        </div>
+
+        {/* QUICK FRIENDS SUMMARY & DETAILED BALANCE SHEET DOWNLOAD */}
+        <div className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-slate-900">
+              Friends Balance Sheet (Summary &amp; Detailed)
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Download or share current balances for all 7 friends plus full money received ledger.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const report = buildFriendsBalanceSheetReport(state);
+                exportMultiSectionReportToPDF(
+                  report.filenameBase,
+                  report.title,
+                  report.subtitle,
+                  report.metrics,
+                  report.sections
+                );
+              }}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 min-h-[40px]"
+            >
+              <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span>Download Balance Sheet (PDF)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const report = buildFriendsBalanceSheetReport(state);
+                exportMultiSectionToExcelCSV(
+                  report.filenameBase,
+                  report.title,
+                  report.subtitle,
+                  report.metrics,
+                  report.sections
+                );
+              }}
+              className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 min-h-[40px]"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span>Excel (.CSV)</span>
+            </button>
+          </div>
         </div>
       </section>
 

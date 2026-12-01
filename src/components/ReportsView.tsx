@@ -20,11 +20,18 @@ import {
 } from '../domain/ledgerEngine';
 import {
   exportDatabaseBackupJSON,
+  exportMultiSectionReportToPDF,
+  exportMultiSectionToExcelCSV,
   exportReportToPDF,
   exportTableToExcelCSV,
 } from '../utils/exportUtils';
+import {
+  buildFriendsBalanceSheetReport,
+  ReportSectionData,
+} from '../utils/balanceSheetReport';
 
 export type ReportType =
+  | 'balance-sheet'
   | 'daily'
   | 'weekly'
   | 'monthly'
@@ -48,7 +55,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onDeleteTransaction,
   onDeleteLoan,
 }) => {
-  const [activeReport, setActiveReport] = useState<ReportType>('daily');
+  const [activeReport, setActiveReport] = useState<ReportType>('balance-sheet');
   const [reportDate, setReportDate] = useState<string>(
     state.settings.currentReferenceDate
   );
@@ -63,6 +70,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const groupSummary = calculateGroupFinancialSummary(state);
 
   const reportTabs: Array<{ id: ReportType; label: string }> = [
+    { id: 'balance-sheet', label: '0. Friends Balance Sheet' },
     { id: 'daily', label: '1. Daily Collection' },
     { id: 'weekly', label: '2. Weekly Collection' },
     { id: 'monthly', label: '3. Monthly Collection' },
@@ -73,8 +81,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     { id: 'group-statement', label: '8. Complete Group Statement' },
   ];
 
-  // Dynamically build report data (title, subtitle, summaryMetrics, headers, rows) matching transaction ledger
-  const buildCurrentReportPayload = () => {
+  // Dynamically build report data (title, subtitle, summaryMetrics, headers, rows, optional sections) matching transaction ledger
+  const buildCurrentReportPayload = (): {
+    filename: string;
+    title: string;
+    subtitle: string;
+    metrics: Array<{ label: string; value: string }>;
+    headers: string[];
+    rows: (string | number)[][];
+    sections?: ReportSectionData[];
+  } => {
+    if (activeReport === 'balance-sheet') {
+      const sheet = buildFriendsBalanceSheetReport(state);
+      return {
+        filename: sheet.filenameBase,
+        title: sheet.title,
+        subtitle: sheet.subtitle,
+        metrics: sheet.metrics,
+        headers: sheet.sections[0]?.headers || [],
+        rows: sheet.sections[0]?.rows || [],
+        sections: sheet.sections,
+      };
+    }
+
     if (activeReport === 'daily') {
       const daily = getDailyCollectionDashboard(state, reportDate);
       return {
@@ -369,16 +398,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                exportReportToPDF(
-                  currentReport.filename,
-                  currentReport.title,
-                  currentReport.subtitle,
-                  currentReport.metrics,
-                  currentReport.headers,
-                  currentReport.rows
-                )
-              }
+              onClick={() => {
+                if (currentReport.sections && currentReport.sections.length > 0) {
+                  exportMultiSectionReportToPDF(
+                    currentReport.filename,
+                    currentReport.title,
+                    currentReport.subtitle,
+                    currentReport.metrics,
+                    currentReport.sections
+                  );
+                } else {
+                  exportReportToPDF(
+                    currentReport.filename,
+                    currentReport.title,
+                    currentReport.subtitle,
+                    currentReport.metrics,
+                    currentReport.headers,
+                    currentReport.rows
+                  );
+                }
+              }}
               className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 min-h-[44px]"
             >
               <FileText className="w-4 h-4 text-emerald-400" />
@@ -387,14 +426,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
             <button
               type="button"
-              onClick={() =>
-                exportTableToExcelCSV(
-                  currentReport.filename,
-                  currentReport.title,
-                  currentReport.headers,
-                  currentReport.rows
-                )
-              }
+              onClick={() => {
+                if (currentReport.sections && currentReport.sections.length > 0) {
+                  exportMultiSectionToExcelCSV(
+                    currentReport.filename,
+                    currentReport.title,
+                    currentReport.subtitle,
+                    currentReport.metrics,
+                    currentReport.sections
+                  );
+                } else {
+                  exportTableToExcelCSV(
+                    currentReport.filename,
+                    currentReport.title,
+                    currentReport.headers,
+                    currentReport.rows
+                  );
+                }
+              }}
               className="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 min-h-[44px]"
             >
               <FileSpreadsheet className="w-4 h-4" />
@@ -496,72 +545,139 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
 
-        {/* Report Data Table */}
-        <div className="mt-5 overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
-                {currentReport.headers.map((h, i) => (
-                  <th key={i} className="py-3 px-3">
-                    {h}
-                  </th>
-                ))}
-                {(activeReport === 'member' ||
-                  activeReport === 'loan-repayment' ||
-                  activeReport === 'outstanding-loan' ||
-                  activeReport === 'group-statement') && (
-                  <th className="py-3 px-3 text-right">Action</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/70 text-xs sm:text-sm">
-              {currentReport.rows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={currentReport.headers.length + 1}
-                    className="py-8 text-center text-slate-500"
-                  >
-                    No matching records for this report period.
-                  </td>
-                </tr>
-              ) : (
-                currentReport.rows.slice(0, 80).map((row, rIdx) => {
-                  const firstCell = String(row[0] || '');
-                  const isTxnRow = firstCell.startsWith('TXN-');
-                  const isLoanRow = firstCell.startsWith('LOAN-');
-
-                  return (
-                    <tr key={rIdx} className="hover:bg-slate-50">
-                      {row.map((cell, cIdx) => (
-                        <td
-                          key={cIdx}
-                          className="py-2.5 px-3 font-mono tabular-nums text-slate-800"
-                        >
-                          {cell}
-                        </td>
-                      ))}
-                      {(isTxnRow || isLoanRow) && (
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isTxnRow) onDeleteTransaction(firstCell);
-                              if (isLoanRow) onDeleteLoan(firstCell);
-                            }}
-                            className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1 min-h-[30px]"
+        {/* Report Data Table(s) */}
+        {currentReport.sections && currentReport.sections.length > 0 ? (
+          <div className="mt-6 space-y-7">
+            {currentReport.sections.map((sec, secIdx) => (
+              <div key={secIdx} className="space-y-2.5">
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                    {sec.title}
+                  </h3>
+                  {sec.subtitle && (
+                    <p className="text-xs text-slate-500 mt-0.5">{sec.subtitle}</p>
+                  )}
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                        {sec.headers.map((h, i) => (
+                          <th key={i} className="py-3 px-3 whitespace-nowrap">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 text-xs sm:text-sm">
+                      {sec.rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={sec.headers.length}
+                            className="py-8 text-center text-slate-500"
                           >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Delete</span>
-                          </button>
-                        </td>
+                            No entries recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        sec.rows.slice(0, 120).map((row, rIdx) => {
+                          const isTotalRow = String(row[0] || '').startsWith(
+                            'TOTAL'
+                          );
+                          return (
+                            <tr
+                              key={rIdx}
+                              className={
+                                isTotalRow
+                                  ? 'bg-emerald-50/70 font-bold'
+                                  : 'hover:bg-slate-50'
+                              }
+                            >
+                              {row.map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className="py-2.5 px-3 font-mono tabular-nums text-slate-800 whitespace-nowrap"
+                                >
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })
                       )}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  {currentReport.headers.map((h, i) => (
+                    <th key={i} className="py-3 px-3">
+                      {h}
+                    </th>
+                  ))}
+                  {(activeReport === 'member' ||
+                    activeReport === 'loan-repayment' ||
+                    activeReport === 'outstanding-loan' ||
+                    activeReport === 'group-statement') && (
+                    <th className="py-3 px-3 text-right">Action</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/70 text-xs sm:text-sm">
+                {currentReport.rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={currentReport.headers.length + 1}
+                      className="py-8 text-center text-slate-500"
+                    >
+                      No matching records for this report period.
+                    </td>
+                  </tr>
+                ) : (
+                  currentReport.rows.slice(0, 80).map((row, rIdx) => {
+                    const firstCell = String(row[0] || '');
+                    const isTxnRow = firstCell.startsWith('TXN-');
+                    const isLoanRow = firstCell.startsWith('LOAN-');
+
+                    return (
+                      <tr key={rIdx} className="hover:bg-slate-50">
+                        {row.map((cell, cIdx) => (
+                          <td
+                            key={cIdx}
+                            className="py-2.5 px-3 font-mono tabular-nums text-slate-800"
+                          >
+                            {cell}
+                          </td>
+                        ))}
+                        {(isTxnRow || isLoanRow) && (
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isTxnRow) onDeleteTransaction(firstCell);
+                                if (isLoanRow) onDeleteLoan(firstCell);
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1 min-h-[30px]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {/* SECTION 2: DATA SAFETY, OFFLINE BACKUP & RESTORE */}

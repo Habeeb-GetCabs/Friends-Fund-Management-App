@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Share2,
@@ -8,10 +8,13 @@ import {
   CheckCircle2,
   FileText,
   FileSpreadsheet,
+  AlertCircle,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import {
   ExportDocumentPayload,
-  triggerBrowserDownload,
+  saveOrDownloadExport,
+  shareExportPayload,
 } from '../utils/exportUtils';
 
 interface ExportPreviewModalProps {
@@ -24,47 +27,52 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
-  const handleNativeShare = async () => {
+  // On Native Android APK, automatically save a copy when opened or show clear instruction
+  useEffect(() => {
+    setStatusMessage(null);
+    setCopied(false);
+  }, [payload]);
+
+  const handleDownloadOrSave = async () => {
+    setBusy(true);
     setStatusMessage(null);
     try {
-      const file = new File([payload.blob], payload.filename, {
-        type: payload.mimeType,
+      const res = await saveOrDownloadExport(payload);
+      setStatusMessage({ type: 'success', text: res.message });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text:
+          (err as Error)?.message ||
+          'Could not save file directly. Try "Share / Save to Phone" or "Copy for WhatsApp".',
       });
+    } finally {
+      setBusy(false);
+    }
+  };
 
-      if (
-        typeof navigator !== 'undefined' &&
-        navigator.canShare &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          title: payload.title,
-          text: payload.subtitle || payload.title,
-          files: [file],
-        });
-        setStatusMessage('Shared / saved file via device share sheet.');
-        return;
-      }
-
-      if (typeof navigator !== 'undefined' && navigator.share) {
-        await navigator.share({
-          title: payload.title,
-          text: payload.plainTextSummary,
-        });
-        setStatusMessage('Shared report via device share sheet.');
-        return;
-      }
-
-      // Fallback if navigator.share is unavailable: copy to clipboard and trigger download
-      triggerBrowserDownload(payload.blob, payload.filename);
-      setStatusMessage(`Downloaded ${payload.filename}.`);
+  const handleNativeShare = async () => {
+    setBusy(true);
+    setStatusMessage(null);
+    try {
+      const res = await shareExportPayload(payload);
+      setStatusMessage({ type: 'success', text: res.message });
     } catch (err) {
       const msg = (err as Error)?.message || '';
-      if (!msg.toLowerCase().includes('abort')) {
-        triggerBrowserDownload(payload.blob, payload.filename);
-        setStatusMessage(`Downloaded ${payload.filename}.`);
+      if (!msg.toLowerCase().includes('abort') && !msg.toLowerCase().includes('cancel')) {
+        setStatusMessage({
+          type: 'error',
+          text: msg || 'Share cancelled or unavailable on this device.',
+        });
       }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -72,20 +80,32 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
     try {
       await navigator.clipboard.writeText(payload.plainTextSummary);
       setCopied(true);
-      setStatusMessage(
-        payload.format === 'json'
-          ? 'Backup JSON copied to clipboard!'
-          : 'Formatted report copied! You can now paste it into WhatsApp or Notes.'
-      );
+      setStatusMessage({
+        type: 'success',
+        text:
+          payload.format === 'json'
+            ? 'Backup JSON copied to clipboard!'
+            : 'Formatted summary & balance sheet copied! Paste directly into WhatsApp.',
+      });
       setTimeout(() => setCopied(false), 3000);
     } catch {
-      setStatusMessage('Could not access clipboard automatically.');
+      setStatusMessage({
+        type: 'error',
+        text: 'Could not access clipboard automatically.',
+      });
     }
   };
 
   const handlePrintOrSavePdf = () => {
     window.print();
   };
+
+  const displaySections =
+    payload.sections && payload.sections.length > 0
+      ? payload.sections
+      : payload.headers && payload.rows
+      ? [{ title: '', headers: payload.headers, rows: payload.rows }]
+      : [];
 
   return (
     <div
@@ -94,7 +114,7 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
       aria-modal="true"
       aria-labelledby="export-preview-modal-title"
     >
-      <div className="w-full max-w-3xl rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 shadow-xl my-auto max-h-[92vh] flex flex-col">
+      <div className="w-full max-w-4xl rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 shadow-xl my-auto max-h-[92vh] flex flex-col">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 pb-3.5 border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -133,43 +153,46 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
 
         {/* Status Toast inside Modal */}
         {statusMessage && (
-          <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 shrink-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{statusMessage}</span>
+          <div
+            className={`mt-3 p-3 rounded-xl border text-xs flex items-center gap-2 shrink-0 ${
+              statusMessage.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {statusMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            )}
+            <span>{statusMessage.text}</span>
           </div>
         )}
 
-        {/* Action Buttons for Android Phone & Web */}
+        {/* Action Buttons for Android APK & Web */}
         <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={handleNativeShare}
-            className="py-2.5 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 min-h-[44px]"
+            disabled={busy}
+            onClick={handleDownloadOrSave}
+            className="py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 min-h-[44px]"
           >
-            <Share2 className="w-4 h-4 shrink-0" />
-            <span>Share / Save to Phone</span>
+            <Download className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>
+              {Capacitor.isNativePlatform()
+                ? 'Save to Documents'
+                : 'Download File'}
+            </span>
           </button>
-
-          <a
-            href={payload.dataUrl || '#'}
-            download={payload.filename}
-            onClick={() => {
-              triggerBrowserDownload(payload.blob, payload.filename);
-              setStatusMessage(`Downloading ${payload.filename}...`);
-            }}
-            className="py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 min-h-[44px] text-center"
-          >
-            <Download className="w-4 h-4 shrink-0" />
-            <span>Download File</span>
-          </a>
 
           <button
             type="button"
-            onClick={handlePrintOrSavePdf}
-            className="py-2.5 px-3.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-2 min-h-[44px]"
+            disabled={busy}
+            onClick={handleNativeShare}
+            className="py-2.5 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 min-h-[44px]"
           >
-            <Printer className="w-4 h-4 text-slate-600 shrink-0" />
-            <span>Print / Save as PDF</span>
+            <Share2 className="w-4 h-4 shrink-0" />
+            <span>Share (WhatsApp / Files)</span>
           </button>
 
           <button
@@ -180,22 +203,35 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
             <Copy className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>{copied ? 'Copied!' : 'Copy for WhatsApp'}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handlePrintOrSavePdf}
+            className="py-2.5 px-3.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-2 min-h-[44px]"
+          >
+            <Printer className="w-4 h-4 text-slate-600 shrink-0" />
+            <span>Print / Save as PDF</span>
+          </button>
         </div>
 
         {/* Report Document Preview */}
-        <div className="mt-4 flex-1 overflow-y-auto border border-slate-200 rounded-xl bg-slate-50 p-4">
-          <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-            Friends Savings &amp; Interest-Free Loan Manager
+        <div className="mt-4 flex-1 overflow-y-auto border border-slate-200 rounded-xl bg-slate-50 p-4 space-y-4">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+              Friends Savings &amp; Interest-Free Loan Manager
+            </div>
+            <h3 className="text-base font-bold text-slate-900 mt-0.5">
+              {payload.title}
+            </h3>
+            {payload.subtitle && (
+              <p className="text-xs text-slate-500 mt-0.5">
+                {payload.subtitle}
+              </p>
+            )}
           </div>
-          <h3 className="text-base font-bold text-slate-900 mt-0.5">
-            {payload.title}
-          </h3>
-          {payload.subtitle && (
-            <p className="text-xs text-slate-500 mt-0.5">{payload.subtitle}</p>
-          )}
 
           {payload.summaryMetrics && payload.summaryMetrics.length > 0 && (
-            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {payload.summaryMetrics.map((m, idx) => (
                 <div
                   key={idx}
@@ -210,47 +246,76 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
             </div>
           )}
 
-          {payload.headers && payload.rows ? (
-            <div className="mt-3 overflow-x-auto bg-white rounded-lg border border-slate-200">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-100 text-slate-600 font-semibold">
-                    {payload.headers.map((h, i) => (
-                      <th key={i} className="py-2 px-2.5">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/70">
-                  {payload.rows.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={payload.headers.length}
-                        className="py-6 text-center text-slate-500"
-                      >
-                        No entries in this report.
-                      </td>
-                    </tr>
-                  ) : (
-                    payload.rows.map((row, rIdx) => (
-                      <tr key={rIdx}>
-                        {row.map((cell, cIdx) => (
-                          <td
-                            key={cIdx}
-                            className="py-2 px-2.5 font-mono tabular-nums text-slate-800"
-                          >
-                            {cell}
-                          </td>
+          {displaySections.length > 0 ? (
+            displaySections.map((sec, sIdx) => (
+              <div key={sIdx} className="space-y-1.5">
+                {sec.title && (
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                      {sec.title}
+                    </h4>
+                    {sec.subtitle && (
+                      <p className="text-[11px] text-slate-500">
+                        {sec.subtitle}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-100 text-slate-600 font-semibold">
+                        {sec.headers.map((h, i) => (
+                          <th key={i} className="py-2 px-2.5 whitespace-nowrap">
+                            {h}
+                          </th>
                         ))}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70">
+                      {sec.rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={sec.headers.length}
+                            className="py-5 text-center text-slate-500"
+                          >
+                            No entries recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        sec.rows.map((row, rIdx) => {
+                          const isTotalRow = String(row[0] || '').startsWith(
+                            'TOTAL'
+                          );
+                          return (
+                            <tr
+                              key={rIdx}
+                              className={
+                                isTotalRow
+                                  ? 'bg-emerald-50/60 font-bold'
+                                  : 'hover:bg-slate-50'
+                              }
+                            >
+                              {row.map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className="py-2 px-2.5 font-mono tabular-nums text-slate-800 whitespace-nowrap"
+                                >
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))
           ) : (
-            <pre className="mt-3 p-3 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-700 overflow-x-auto max-h-60">
+            <pre className="p-3 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-700 overflow-x-auto max-h-60">
               {payload.plainTextSummary}
             </pre>
           )}
