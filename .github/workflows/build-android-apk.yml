@@ -121,11 +121,52 @@ jobs:
             done
           fi
 
+          # 4. Configure Google Maven Central Mirror & HTTP timeouts to prevent Maven Central HTTP 429 Too Many Requests on GitHub Actions IPs
+          if [ -f "android/build.gradle" ]; then
+            sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/build.gradle
+          fi
+
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                google()
+                mavenCentral()
+              }
+            }
+            repositories {
+              maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+              google()
+              mavenCentral()
+            }
+          }
+          EOF
+
+          cat << 'EOF' >> ~/.gradle/gradle.properties
+          systemProp.org.gradle.internal.http.connectionTimeout=120000
+          systemProp.org.gradle.internal.http.socketTimeout=120000
+          systemProp.org.gradle.internal.repository.max.tentatives=5
+          systemProp.org.gradle.internal.repository.initial.backoff=2000
+          EOF
+
       - name: 8. Compile Installable Android APK via Gradle
         working-directory: ./android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt..."
+            if ./gradlew assembleDebug --no-daemon --max-workers=2 --stacktrace; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Gradle build failed after 3 attempts."
+              exit 1
+            fi
+            echo "Transient network error (e.g. 429), waiting 10 seconds before retry..."
+            sleep 10
+          done
           cp app/build/outputs/apk/debug/app-debug.apk ../Friends-Savings-Loan-Manager.apk
           ls -lh ../Friends-Savings-Loan-Manager.apk
 
