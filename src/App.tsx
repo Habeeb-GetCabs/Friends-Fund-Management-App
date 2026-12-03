@@ -16,7 +16,9 @@ import {
 import {
   AppDatabaseState,
   DailyRegisterEntryInput,
+  addMember,
   deleteLoan,
+  deleteMember,
   deleteMemberDailySavingsOnDate,
   deleteTransaction,
   formatDateDDMMYYYY,
@@ -160,6 +162,24 @@ export default function App() {
       `Deleted savings payment for ${
         member?.name || 'Member'
       } on ${formatDateDDMMYYYY(dateISO)}.`
+    );
+  };
+
+  const handleAddMember = (name: string) => {
+    const next = addMember(state, name);
+    setState(next);
+    showToast(`Added member "${name.trim()}".`);
+  };
+
+  const handleDeleteMember = (memberId: string) => {
+    const target = state.members.find((m) => m.id === memberId);
+    const next = deleteMember(state, memberId);
+    setState(next);
+    if (selectedMemberId === memberId) {
+      setSelectedMemberId(null);
+    }
+    showToast(
+      `Removed member "${target?.name || 'Member'}". Balances updated.`
     );
   };
 
@@ -347,6 +367,7 @@ export default function App() {
             onNavigateTab={setActiveTab}
             onUpdateDailyContribution={handleUpdateDailyContribution}
             onDeleteMemberSavingsOnDate={handleDeleteMemberSavingsOnDate}
+            onAddMember={handleAddMember}
           />
         )}
 
@@ -355,6 +376,8 @@ export default function App() {
             state={state}
             selectedMemberId={selectedMemberId}
             onSelectMember={setSelectedMemberId}
+            onAddMember={handleAddMember}
+            onDeleteMember={handleDeleteMember}
             onRenameMember={handleRenameMember}
             onOpenRecordSavings={handleOpenRecordSavings}
             onDeleteTransaction={handleDeleteTransaction}
@@ -438,6 +461,7 @@ export default function App() {
           initialDateISO={savingsModalDateISO}
           onClose={() => setSavingsModalOpen(false)}
           onSaveCollectionBatch={handleSaveCollectionBatch}
+          onAddMember={handleAddMember}
         />
       )}
 

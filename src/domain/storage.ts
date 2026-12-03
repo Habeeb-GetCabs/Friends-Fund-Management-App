@@ -11,15 +11,14 @@ const IDB_NAME = 'FriendsSavingsOfflineRoomDB';
 const IDB_STORE = 'ledger_state';
 
 /**
- * Creates a clean initial database state with the 7 default members and zero fabricated transactions.
- * Never automatically creates fake, sample, or hardcoded financial figures.
+ * Creates a clean initial database state with zero preloaded members and zero fabricated transactions.
+ * Users add their own members directly in the app.
  */
 export function createSeedDatabaseState(): AppDatabaseState {
   const today = getTodayISO();
-  const members = createDefaultMembers(today);
 
   return {
-    version: 2,
+    version: 3,
     settings: {
       groupName: 'Friends Savings & Loan Manager',
       dailyContributionAmount: DEFAULT_DAILY_CONTRIBUTION,
@@ -27,17 +26,27 @@ export function createSeedDatabaseState(): AppDatabaseState {
       currentReferenceDate: today,
       autoAllocateExtraPayments: false,
     },
-    members,
+    members: createDefaultMembers(today),
     transactions: [],
     loans: [],
     lastUpdated: new Date().toISOString(),
   };
 }
 
+const LEGACY_PRELOADED_NAMES = new Set([
+  'sathish',
+  'kumar',
+  'santhosh',
+  'prakash',
+  'ranjth',
+  'basheer',
+  'mahalakshmi',
+]);
+
 /**
- * Loads existing database state from localStorage without ever deleting or resetting user records.
- * Note: If an older version v1 database contained the initial hardcoded demo transactions (TXN-SAV-member-1-2026-10-...),
- * we preserve real user-created records while stripping only the old synthetic demo seed if requested.
+ * Loads existing database state from localStorage without deleting user-recorded transactions.
+ * If an older v1/v2 database only contains the 7 untouched preloaded default names with zero transactions and zero loans,
+ * it clears those preloaded names so the user can add their own members cleanly.
  */
 export function loadDatabaseState(): AppDatabaseState {
   try {
@@ -51,7 +60,6 @@ export function loadDatabaseState(): AppDatabaseState {
     if (
       !parsed ||
       !Array.isArray(parsed.members) ||
-      parsed.members.length === 0 ||
       !Array.isArray(parsed.transactions)
     ) {
       const initial = createSeedDatabaseState();
@@ -59,8 +67,6 @@ export function loadDatabaseState(): AppDatabaseState {
       return initial;
     }
 
-    // If the stored state was v1 and contains ONLY the old synthetic demo IDs (e.g. LOAN-5000-KUMAR / TXN-SAV-member-1-2026-10-08),
-    // migrate cleanly to v2 without hardcoded demo transactions while preserving the 7 members and any real user transactions.
     const isSyntheticTxn = (id: string) =>
       id.startsWith('TXN-SAV-member-') ||
       id.startsWith('TXN-SAV-M') ||
@@ -90,18 +96,41 @@ export function loadDatabaseState(): AppDatabaseState {
       )
     );
 
+    // Strip preloaded default names that have no transactions or loans when upgrading from v1/v2 to v3
+    let migratedMembers = parsed.members;
+    if ((parsed.version || 1) < 3) {
+      const usedMemberIds = new Set<string>();
+      for (const t of migratedTransactions) {
+        usedMemberIds.add(t.memberId);
+      }
+      for (const l of migratedLoans) {
+        usedMemberIds.add(l.borrowerId);
+      }
+      migratedMembers = parsed.members.filter((m) => {
+        const isLegacyId = /^member-[1-7]$/.test(m.id);
+        const isLegacyName = LEGACY_PRELOADED_NAMES.has(
+          (m.name || '').trim().toLowerCase()
+        );
+        if (isLegacyId && isLegacyName && !usedMemberIds.has(m.id)) {
+          return false;
+        }
+        return true;
+      });
+    }
+
     const migratedState: AppDatabaseState = {
       ...parsed,
-      version: 2,
+      version: 3,
       settings: {
         ...parsed.settings,
         currentReferenceDate: today,
       },
+      members: migratedMembers,
       transactions: migratedTransactions,
       loans: migratedLoans,
     };
 
-    if (parsed.version === 1) {
+    if ((parsed.version || 1) < 3) {
       saveDatabaseState(migratedState);
     }
 
@@ -153,7 +182,6 @@ export function validateAndParseBackup(jsonString: string): AppDatabaseState {
     !candidate.settings ||
     typeof candidate.settings.dailyContributionAmount !== 'number' ||
     !Array.isArray(candidate.members) ||
-    candidate.members.length < 1 ||
     !Array.isArray(candidate.transactions) ||
     !Array.isArray(candidate.loans)
   ) {
@@ -171,7 +199,7 @@ export function validateAndParseBackup(jsonString: string): AppDatabaseState {
   );
 
   return {
-    version: 2,
+    version: 3,
     settings: candidate.settings,
     members: candidate.members,
     transactions: candidate.transactions,

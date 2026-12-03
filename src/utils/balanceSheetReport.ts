@@ -68,15 +68,17 @@ export function buildFriendsBalanceSheetReport(
   });
 
   // Append group TOTAL row at the bottom of the Friend-by-Friend Balance Sheet
-  friendBalanceRows.push([
-    'TOTAL (ALL 7)',
-    formatINR(groupSummary.totalSavingsCollected),
-    formatINR(groupSummary.totalLoansIssued),
-    formatINR(groupSummary.totalLoanPrincipalRepaid),
-    formatINR(groupSummary.totalOutstandingLoanPrincipal),
-    formatINR(totalNetBalance),
-    `${todayDashboard.paidCount} / ${state.members.length} Paid`,
-  ]);
+  if (state.members.length > 0) {
+    friendBalanceRows.push([
+      `TOTAL (${state.members.length} MEMBERS)`,
+      formatINR(groupSummary.totalSavingsCollected),
+      formatINR(groupSummary.totalLoansIssued),
+      formatINR(groupSummary.totalLoanPrincipalRepaid),
+      formatINR(groupSummary.totalOutstandingLoanPrincipal),
+      formatINR(totalNetBalance),
+      `${todayDashboard.paidCount} / ${state.members.length} Paid`,
+    ]);
+  }
 
   // Section 2: Detailed Money Received & Loan Transactions (newest first)
   const sortedTransactions = [...state.transactions].sort((a, b) => {

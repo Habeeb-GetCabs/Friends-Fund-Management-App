@@ -207,6 +207,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     if (activeReport === 'member') {
       const member =
         state.members.find((m) => m.id === selectedMemberId) || state.members[0];
+      if (!member) {
+        return {
+          filename: 'Individual_Statement_No_Members',
+          title: 'Individual Member Statement',
+          subtitle: 'Add members first to view individual statements',
+          metrics: [
+            { label: 'Total Saved', value: formatINR(0) },
+            { label: 'Pending Savings', value: formatINR(0) },
+            { label: 'Loans Received', value: formatINR(0) },
+            { label: 'Loan Repaid', value: formatINR(0) },
+            { label: 'Remaining Loan', value: formatINR(0) },
+          ],
+          headers: ['Transaction ID', 'Date (DD-MM-YYYY)', 'Category', 'Amount', 'Description / Allocation'],
+          rows: [],
+        };
+      }
       const bal = groupSummary.memberSavingsBalances.find(
         (b) => b.memberId === member.id
       );
@@ -722,7 +738,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 1. Export Complete Database Backup
               </h3>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Downloads a complete JSON snapshot containing all 7 members,{' '}
+                Downloads a complete JSON snapshot containing all {state.members.length} members,{' '}
                 {state.transactions.length} transactions, audit trails, and{' '}
                 {state.loans.length} loans.
               </p>

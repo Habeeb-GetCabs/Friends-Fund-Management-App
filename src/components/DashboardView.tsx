@@ -8,6 +8,7 @@ import {
   Trash2,
   FileText,
   FileSpreadsheet,
+  UserPlus,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -33,6 +34,7 @@ interface DashboardViewProps {
   ) => void;
   onUpdateDailyContribution: (newAmount: number) => void;
   onDeleteMemberSavingsOnDate: (memberId: string, dateISO: string) => void;
+  onAddMember: (name: string) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -43,11 +45,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
   onUpdateDailyContribution,
   onDeleteMemberSavingsOnDate,
+  onAddMember,
 }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [rateInput, setRateInput] = useState(
     String(state.settings.dailyContributionAmount)
   );
+  const [newMemberName, setNewMemberName] = useState('');
+  const [memberError, setMemberError] = useState<string | null>(null);
 
   const todayISO = state.settings.currentReferenceDate;
   const todaySummary = getDailyCollectionDashboard(state, todayISO);
@@ -64,6 +69,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (Number.isFinite(num) && num > 0) {
       onUpdateDailyContribution(Math.round(num));
       setShowSettings(false);
+    }
+  };
+
+  const handleQuickAddMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMemberError(null);
+    try {
+      onAddMember(newMemberName);
+      setNewMemberName('');
+    } catch (err) {
+      setMemberError((err as Error).message);
     }
   };
 
@@ -243,7 +259,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Friends Balance Sheet (Summary &amp; Detailed)
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Download or share current balances for all 7 friends plus full money received ledger.
+              Download or share current balances for all members plus full money received ledger.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -286,82 +302,136 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* SIMPLE 7 MEMBERS LIST */}
+      {/* MEMBERS LIST & QUICK ADD MEMBER */}
       <section
         aria-labelledby="dashboard-members-heading"
         className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs"
       >
-        <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
           <h2
             id="dashboard-members-heading"
             className="text-base font-bold text-slate-900"
           >
-            Members — Today&apos;s Status ({formatDateDDMMYYYY(todayISO)})
+            Members ({state.members.length}) — Today&apos;s Status ({formatDateDDMMYYYY(todayISO)})
           </h2>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('members')}
+              className="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+            >
+              Manage Members
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenRecordSavings(undefined, todayISO)}
+              className="text-xs font-semibold text-emerald-700 hover:underline"
+            >
+              Open Register
+            </button>
+          </div>
+        </div>
+
+        {/* INLINE ADD MEMBER FORM */}
+        <form
+          onSubmit={handleQuickAddMember}
+          className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+        >
+          <label htmlFor="dashboard-add-member-input" className="sr-only">
+            Add new member name
+          </label>
+          <input
+            id="dashboard-add-member-input"
+            type="text"
+            placeholder="Enter member name to add..."
+            value={newMemberName}
+            onChange={(e) => {
+              setNewMemberName(e.target.value);
+              if (memberError) setMemberError(null);
+            }}
+            className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 min-h-[40px]"
+          />
           <button
-            type="button"
-            onClick={() => onOpenRecordSavings(undefined, todayISO)}
-            className="text-xs font-semibold text-emerald-700 hover:underline"
+            type="submit"
+            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 min-h-[40px] shrink-0"
           >
-            Open Register
+            <UserPlus className="w-4 h-4 shrink-0" />
+            <span>Add Member</span>
           </button>
-        </div>
+        </form>
 
-        <div className="divide-y divide-slate-200/80 mt-2">
-          {todaySummary.memberStatuses.map((ms, idx) => {
-            const isPaidToday = ms.cashPaidOnDate > 0 || ms.allocatedAmount > 0;
-            const amountToday =
-              ms.cashPaidOnDate > 0 ? ms.cashPaidOnDate : ms.allocatedAmount;
+        {memberError && (
+          <div className="mt-2.5 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            {memberError}
+          </div>
+        )}
 
-            return (
-              <div
-                key={ms.memberId}
-                className="py-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="font-mono tabular-nums text-xs text-slate-400 w-5">
-                    {idx + 1}.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenMemberProfile(ms.memberId)}
-                    className="text-sm font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
-                  >
-                    {ms.memberName}
-                  </button>
-                </div>
+        {todaySummary.memberStatuses.length === 0 ? (
+          <div className="mt-4 p-6 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center">
+            <p className="text-sm font-semibold text-slate-700">
+              No members added yet
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Type a member name above and click &ldquo;Add Member&rdquo; to build your savings group.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200/80 mt-2">
+            {todaySummary.memberStatuses.map((ms, idx) => {
+              const isPaidToday = ms.cashPaidOnDate > 0 || ms.allocatedAmount > 0;
+              const amountToday =
+                ms.cashPaidOnDate > 0 ? ms.cashPaidOnDate : ms.allocatedAmount;
 
-                <div className="flex items-center gap-2.5">
-                  {isPaidToday ? (
-                    <>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 font-mono tabular-nums">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>Paid ({formatINR(amountToday)})</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onDeleteMemberSavingsOnDate(ms.memberId, todayISO)
-                        }
-                        aria-label={`Delete today's payment for ${ms.memberName}`}
-                        title="Delete payment entry"
-                        className="px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold inline-flex items-center gap-1 min-h-[32px]"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Delete</span>
-                      </button>
-                    </>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600">
-                      <XCircle className="w-4 h-4 text-red-500 shrink-0" />
-                      <span>Not Paid</span>
+              return (
+                <div
+                  key={ms.memberId}
+                  className="py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono tabular-nums text-xs text-slate-400 w-5">
+                      {idx + 1}.
                     </span>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenMemberProfile(ms.memberId)}
+                      className="text-sm font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                    >
+                      {ms.memberName}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    {isPaidToday ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 font-mono tabular-nums">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>Paid ({formatINR(amountToday)})</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDeleteMemberSavingsOnDate(ms.memberId, todayISO)
+                          }
+                          aria-label={`Delete today's payment for ${ms.memberName}`}
+                          title="Delete payment entry"
+                          className="px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold inline-flex items-center gap-1 min-h-[32px]"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600">
+                        <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+                        <span>Not Paid</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -157,6 +157,9 @@ export const LoansView: React.FC<LoansViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              if (state.members.length > 0 && !state.members.some((m) => m.id === borrowerId)) {
+                setBorrowerId(state.members[0].id);
+              }
               setLoanAmountText('');
               setPurpose('');
               setLoanError(null);
@@ -473,18 +476,24 @@ export const LoansView: React.FC<LoansViewProps> = ({
                 >
                   1. Borrower
                 </label>
-                <select
-                  id="simple-loan-borrower"
-                  value={borrowerId}
-                  onChange={(e) => setBorrowerId(e.target.value)}
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 min-h-[44px]"
-                >
-                  {state.members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                {state.members.length === 0 ? (
+                  <div className="mt-1 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                    No members added yet. Add member names in Dashboard or Members tab first.
+                  </div>
+                ) : (
+                  <select
+                    id="simple-loan-borrower"
+                    value={borrowerId}
+                    onChange={(e) => setBorrowerId(e.target.value)}
+                    className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 min-h-[44px]"
+                  >
+                    {state.members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div>

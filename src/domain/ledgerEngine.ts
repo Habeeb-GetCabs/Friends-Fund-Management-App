@@ -110,15 +110,7 @@ export interface AppDatabaseState {
   lastUpdated: string;
 }
 
-export const DEFAULT_MEMBER_NAMES: readonly string[] = [
-  'Sathish',
-  'Kumar',
-  'Santhosh',
-  'Prakash',
-  'Ranjth',
-  'Basheer',
-  'Mahalakshmi',
-];
+export const DEFAULT_MEMBER_NAMES: readonly string[] = [];
 
 export const DEFAULT_DAILY_CONTRIBUTION = 100;
 
@@ -187,13 +179,61 @@ export function formatINR(amount: number): string {
   return `${isNegative ? '-' : ''}₹${formatted}`;
 }
 
-export function createDefaultMembers(startDateISO: string = getTodayISO()): Member[] {
-  return DEFAULT_MEMBER_NAMES.map((name, idx) => ({
-    id: `member-${idx + 1}`,
-    name,
-    joinedDate: startDateISO,
+export function createDefaultMembers(_startDateISO: string = getTodayISO()): Member[] {
+  return [];
+}
+
+export function addMember(
+  state: AppDatabaseState,
+  name: string,
+  joinedDateISO: string = state.settings.currentReferenceDate
+): AppDatabaseState {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    throw new Error('Please enter a member name.');
+  }
+  const duplicate = state.members.some(
+    (m) => m.name.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (duplicate) {
+    throw new Error(`Member "${trimmed}" already exists.`);
+  }
+  const newMember: Member = {
+    id: `member-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed,
+    joinedDate: joinedDateISO,
     nameHistory: [],
-  }));
+  };
+  return {
+    ...state,
+    members: [...state.members, newMember],
+    lastUpdated: new Date().toISOString(),
+  };
+}
+
+export function deleteMember(
+  state: AppDatabaseState,
+  memberId: string
+): AppDatabaseState {
+  const memberLoanIds = new Set(
+    state.loans.filter((l) => l.borrowerId === memberId).map((l) => l.id)
+  );
+  const nextMembers = state.members.filter((m) => m.id !== memberId);
+  const nextLoans = state.loans.filter((l) => l.borrowerId !== memberId);
+  const nextTransactions = state.transactions.filter(
+    (t) =>
+      t.memberId !== memberId &&
+      (!t.loanId || !memberLoanIds.has(t.loanId))
+  );
+  return {
+    ...state,
+    members: nextMembers,
+    loans: nextLoans.map((l) =>
+      recomputeLoanState(l, nextTransactions, state.settings.currentReferenceDate)
+    ),
+    transactions: nextTransactions,
+    lastUpdated: new Date().toISOString(),
+  };
 }
 
 export function renameMember(

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_DAILY_CONTRIBUTION,
   createDefaultMembers,
+  addMember,
+  deleteMember,
   renameMember,
   generateTenWeeklyInstalments,
   getDailyCollectionDashboard,
@@ -22,9 +24,9 @@ import {
 } from './ledgerEngine';
 import { buildFriendsBalanceSheetReport } from '../utils/balanceSheetReport';
 
-function createCleanTestState(): AppDatabaseState {
-  return {
-    version: 2,
+function createCleanTestState(withSampleMembers = true): AppDatabaseState {
+  const base: AppDatabaseState = {
+    version: 3,
     settings: {
       groupName: 'Friends Savings & Loan Manager',
       dailyContributionAmount: DEFAULT_DAILY_CONTRIBUTION,
@@ -37,14 +39,14 @@ function createCleanTestState(): AppDatabaseState {
     loans: [],
     lastUpdated: '2026-11-05T10:00:00.000Z',
   };
-}
 
-test('1-3. All seven default members appear, daily contribution defaults to ₹100, expected daily collection is ₹700', () => {
-  const state = createCleanTestState();
-  assert.equal(state.members.length, 7);
-  assert.deepEqual(
-    state.members.map((m) => m.name),
-    [
+  if (!withSampleMembers) {
+    return base;
+  }
+
+  return {
+    ...base,
+    members: [
       'Sathish',
       'Kumar',
       'Santhosh',
@@ -52,14 +54,40 @@ test('1-3. All seven default members appear, daily contribution defaults to ₹1
       'Ranjth',
       'Basheer',
       'Mahalakshmi',
-    ]
-  );
-  assert.equal(state.settings.dailyContributionAmount, 100);
+    ].map((name, idx) => ({
+      id: `member-${idx + 1}`,
+      name,
+      joinedDate: '2026-11-01',
+      nameHistory: [],
+    })),
+  };
+}
 
-  const dashboard = getDailyCollectionDashboard(state, '2026-11-01');
-  assert.equal(dashboard.expectedCollection, 700);
-  assert.equal(dashboard.totalPendingCollection, 700);
-  assert.equal(dashboard.missedCount, 7);
+test('1-3. Initial state has no preloaded names, allows adding and deleting members, and scales expected daily collection dynamically', () => {
+  let emptyState = createCleanTestState(false);
+  assert.equal(emptyState.members.length, 0);
+  assert.equal(emptyState.settings.dailyContributionAmount, 100);
+
+  // Add members dynamically
+  emptyState = addMember(emptyState, 'Basheer', '2026-11-01');
+  emptyState = addMember(emptyState, 'Sathish', '2026-11-01');
+  assert.equal(emptyState.members.length, 2);
+  assert.deepEqual(
+    emptyState.members.map((m) => m.name),
+    ['Basheer', 'Sathish']
+  );
+
+  // Duplicate member name is rejected
+  assert.throws(() => addMember(emptyState, 'basheer'), /already exists/i);
+
+  const dashboard2 = getDailyCollectionDashboard(emptyState, '2026-11-01');
+  assert.equal(dashboard2.expectedCollection, 200);
+  assert.equal(dashboard2.missedCount, 2);
+
+  // Delete a member
+  emptyState = deleteMember(emptyState, emptyState.members[0].id);
+  assert.equal(emptyState.members.length, 1);
+  assert.equal(emptyState.members[0].name, 'Sathish');
 });
 
 test('4-5. Simplified Daily Collection Register saves only selected members, prevents duplicates, and audits edits', () => {
@@ -365,7 +393,7 @@ test('14. Friends Summary & Detailed Balance Sheet builds accurate 7-friend tota
 
   // TOTAL row: Total Saved ₹2,100, Loans Taken ₹1,000, Repaid ₹200, Balance ₹800, Net ₹1,300
   const totalRow = summarySection.rows[7];
-  assert.equal(totalRow[0], 'TOTAL (ALL 7)');
+  assert.equal(totalRow[0], 'TOTAL (7 MEMBERS)');
   assert.equal(totalRow[1], '₹2,100');
   assert.equal(totalRow[2], '₹1,000');
   assert.equal(totalRow[3], '₹200');

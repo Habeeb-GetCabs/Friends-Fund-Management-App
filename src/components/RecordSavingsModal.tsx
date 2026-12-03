@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, AlertCircle, Check } from 'lucide-react';
+import { X, AlertCircle, Check, UserPlus } from 'lucide-react';
 import {
   AppDatabaseState,
   DailyRegisterEntryInput,
@@ -17,6 +17,7 @@ interface RecordSavingsModalProps {
     paymentDateISO: string;
     entries: DailyRegisterEntryInput[];
   }) => void;
+  onAddMember?: (name: string) => void;
 }
 
 interface MemberRowState {
@@ -34,11 +35,13 @@ export const RecordSavingsModal: React.FC<RecordSavingsModalProps> = ({
   initialDateISO,
   onClose,
   onSaveCollectionBatch,
+  onAddMember,
 }) => {
   const [paymentDate, setPaymentDate] = useState<string>(
     initialDateISO || state.settings.currentReferenceDate
   );
   const [rows, setRows] = useState<MemberRowState[]>([]);
+  const [newMemberName, setNewMemberName] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   // Sync the 7 member rows whenever paymentDate changes.
@@ -204,7 +207,7 @@ export const RecordSavingsModal: React.FC<RecordSavingsModalProps> = ({
             />
           </div>
 
-          {/* STEP 2 & STEP 3: DISPLAY ALL 7 MEMBERS WITH CHECKBOXES & ACTUAL AMOUNT INPUT */}
+          {/* STEP 2 & STEP 3: DISPLAY MEMBERS WITH CHECKBOXES & ACTUAL AMOUNT INPUT */}
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
               <span>Step 2 &amp; 3: Mark Paid Members &amp; Enter Amount</span>
@@ -213,6 +216,55 @@ export const RecordSavingsModal: React.FC<RecordSavingsModalProps> = ({
               </span>
             </div>
 
+            {onAddMember && (
+              <div className="mb-2.5 flex items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="Add new member name in register"
+                  placeholder="Add a member name..."
+                  value={newMemberName}
+                  onChange={(e) => {
+                    setNewMemberName(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (!newMemberName.trim()) return;
+                      try {
+                        onAddMember(newMemberName);
+                        setNewMemberName('');
+                      } catch (err) {
+                        setError((err as Error).message);
+                      }
+                    }
+                  }}
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 min-h-[36px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newMemberName.trim()) return;
+                    try {
+                      onAddMember(newMemberName);
+                      setNewMemberName('');
+                    } catch (err) {
+                      setError((err as Error).message);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1 min-h-[36px]"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Add Member</span>
+                </button>
+              </div>
+            )}
+
+            {rows.length === 0 ? (
+              <div className="p-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-600">
+                No members added yet. Add member names above to record daily collections.
+              </div>
+            ) : (
             <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
               {rows.map((row, idx) => {
                 const isEditedExisting =
@@ -307,6 +359,7 @@ export const RecordSavingsModal: React.FC<RecordSavingsModalProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* STEP 4: COLLECTION SUMMARY */}
